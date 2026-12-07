@@ -1,66 +1,25 @@
-## Foundry
+# Moms Authority
 
-**Foundry is a blazing fast, portable and modular toolkit for Ethereum application development written in Rust.**
+An `authority` for the Sky "mom" contracts that authorizes the chief, as today, and also a set of multisigs (`buds`). A bud can call the moms' emergency functions without waiting for the governance pause delay.
 
-Foundry consists of:
+## How it works
 
-- **Forge**: Ethereum testing framework (like Truffle, Hardhat and DappTools).
-- **Cast**: Swiss army knife for interacting with EVM smart contracts, sending transactions and getting chain data.
-- **Anvil**: Local Ethereum node, akin to Ganache, Hardhat Network.
-- **Chisel**: Fast, utilitarian, and verbose solidity REPL.
+Each mom asks its `authority` whether a caller may use its emergency (`auth`) functions. Today that authority is the chief (`MCD_ADM`), which says yes only to the spell holding the hat. `MomsAuthority` takes the chief's place:
 
-## Documentation
-
-https://book.getfoundry.sh/
-
-## Usage
-
-### Build
-
-```shell
-$ forge build
+```solidity
+function canCall(address src, address dst, bytes4 sig) external view returns (bool) {
+    return buds[src] == 1 || chief.canCall(src, dst, sig);
+}
 ```
 
-### Test
+- The hat keeps exactly the powers it has today: the call is forwarded to the chief unchanged.
+- A bud is authorized on every mom and every `auth` function, as the hat is.
 
-```shell
-$ forge test
-```
+## Administration
 
-### Format
+`kiss(usr)` adds a bud and `diss(usr)` removes one. Both can be called by:
 
-```shell
-$ forge fmt
-```
+- the `hat`, with no delay, so that a misbehaving multisig can be removed at once;
+- the pause proxy, so that a regular spell can do it after the delay.
 
-### Gas Snapshots
-
-```shell
-$ forge snapshot
-```
-
-### Anvil
-
-```shell
-$ anvil
-```
-
-### Deploy
-
-```shell
-$ forge script script/Counter.s.sol:CounterScript --rpc-url <your_rpc_url> --private-key <your_private_key>
-```
-
-### Cast
-
-```shell
-$ cast <subcommand>
-```
-
-### Help
-
-```shell
-$ forge --help
-$ anvil --help
-$ cast --help
-```
+There are no `wards`, no owner and no deployer rights, and a bud cannot add or remove buds. The chief and the pause proxy are immutable: a new chief or a new pause proxy means deploying a new `MomsAuthority`.
