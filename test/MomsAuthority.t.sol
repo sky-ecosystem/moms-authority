@@ -105,7 +105,7 @@ contract MomsAuthorityTest is Test {
 
     address[] internal moms;
     Case[] internal cases;
-    MomsAuthority internal authority;
+    MomsAuthority internal momsAuthority;
 
     function setUp() public {
         vm.createSelectFork(vm.envString("ETH_RPC_URL"));
@@ -116,7 +116,7 @@ contract MomsAuthorityTest is Test {
         assertEq(ChiefLike(chief).live(), 1, "chief not live");
         assertTrue(hat != address(0), "no hat");
 
-        authority = MomsAuthority(MomsAuthorityDeploy.deploy());
+        momsAuthority = MomsAuthority(MomsAuthorityDeploy.deploy());
 
         // All 14 `auth` functions of the ten moms. `any` stands in for the target they act on.
         address any = address(new AnyTarget());
@@ -190,7 +190,7 @@ contract MomsAuthorityTest is Test {
     /// The pause proxy adds the multisig, without touching the moms.
     function _kissMultisig() internal {
         vm.prank(pauseProxy);
-        authority.kiss(multisig);
+        momsAuthority.kiss(multisig);
     }
 
     function _setHat(address hat_) internal {
@@ -202,50 +202,50 @@ contract MomsAuthorityTest is Test {
     }
 
     function _canCall(address src) internal view returns (bool) {
-        return authority.canCall(src, moms[0], SIG);
+        return momsAuthority.canCall(src, moms[0], SIG);
     }
 
     /// `who` can add and remove a bud.
     function _assertCanAdminister(address who) internal {
         address usr = makeAddr("usr");
 
-        vm.expectEmit(true, true, true, true, address(authority));
+        vm.expectEmit(true, true, true, true, address(momsAuthority));
         emit Kiss(usr);
         vm.prank(who);
-        authority.kiss(usr);
-        assertEq(authority.buds(usr), 1);
+        momsAuthority.kiss(usr);
+        assertEq(momsAuthority.buds(usr), 1);
 
-        vm.expectEmit(true, true, true, true, address(authority));
+        vm.expectEmit(true, true, true, true, address(momsAuthority));
         emit Diss(usr);
         vm.prank(who);
-        authority.diss(usr);
-        assertEq(authority.buds(usr), 0);
+        momsAuthority.diss(usr);
+        assertEq(momsAuthority.buds(usr), 0);
     }
 
     /// `who` can remove a bud, and cannot add one.
     function _assertCanOnlyDiss(address who) internal {
         address usr = makeAddr("usr");
         vm.prank(pauseProxy);
-        authority.kiss(usr);
+        momsAuthority.kiss(usr);
 
-        vm.expectEmit(true, true, true, true, address(authority));
+        vm.expectEmit(true, true, true, true, address(momsAuthority));
         emit Diss(usr);
         vm.prank(who);
-        authority.diss(usr);
-        assertEq(authority.buds(usr), 0);
+        momsAuthority.diss(usr);
+        assertEq(momsAuthority.buds(usr), 0);
 
         vm.prank(who);
         vm.expectRevert("MomsAuthority/only-owner");
-        authority.kiss(usr);
+        momsAuthority.kiss(usr);
     }
 
     /// `who` can neither add nor remove a bud.
     function _assertCannotAdminister(address who) internal {
         vm.startPrank(who);
         vm.expectRevert("MomsAuthority/only-owner");
-        authority.kiss(stranger);
+        momsAuthority.kiss(stranger);
         vm.expectRevert("MomsAuthority/not-authorized");
-        authority.diss(multisig);
+        momsAuthority.diss(multisig);
         vm.stopPrank();
     }
 
@@ -254,9 +254,9 @@ contract MomsAuthorityTest is Test {
     /// The deploy library takes the chief and the pause proxy from the chainlog, and gives the
     /// deployer nothing.
     function test_deploy() public {
-        assertEq(authority.owner(), pauseProxy);
-        assertEq(address(authority.authority()), chief);
-        assertEq(authority.buds(address(this)), 0);
+        assertEq(momsAuthority.owner(), pauseProxy);
+        assertEq(address(momsAuthority.authority()), chief);
+        assertEq(momsAuthority.buds(address(this)), 0);
         assertFalse(_canCall(address(this)));
         _assertCannotAdminister(address(this));
     }
@@ -274,9 +274,9 @@ contract MomsAuthorityTest is Test {
         _assertCannotAdminister(multisig);
         _assertCannotAdminister(chief); // the chief contract is not the hat
         _assertCannotAdminister(_log("MCD_PAUSE")); // the pause is not its proxy
-        _assertCannotAdminister(address(authority));
+        _assertCannotAdminister(address(momsAuthority));
 
-        assertEq(authority.buds(multisig), 1);
+        assertEq(momsAuthority.buds(multisig), 1);
     }
 
     function test_admin_hatChanges() public {
@@ -292,14 +292,16 @@ contract MomsAuthorityTest is Test {
     /// called. For `kiss` it is not asked at all.
     function test_admin_forwardsCallerTargetAndSelector() public {
         _kissMultisig();
-        vm.expectCall(chief, abi.encodeCall(AuthorityLike.canCall, (hat, address(authority), authority.diss.selector)));
+        vm.expectCall(
+            chief, abi.encodeCall(AuthorityLike.canCall, (hat, address(momsAuthority), momsAuthority.diss.selector))
+        );
         vm.prank(hat);
-        authority.diss(multisig);
+        momsAuthority.diss(multisig);
 
         // A chief that approves a caller for `kiss` gives it nothing.
         vm.mockCall(
             chief,
-            abi.encodeCall(AuthorityLike.canCall, (stranger, address(authority), authority.kiss.selector)),
+            abi.encodeCall(AuthorityLike.canCall, (stranger, address(momsAuthority), momsAuthority.kiss.selector)),
             abi.encode(true)
         );
         _assertCannotAdminister(stranger);
@@ -307,7 +309,7 @@ contract MomsAuthorityTest is Test {
         // A chief that approves a caller for `diss` lets it remove buds, and no more.
         vm.mockCall(
             chief,
-            abi.encodeCall(AuthorityLike.canCall, (stranger, address(authority), authority.diss.selector)),
+            abi.encodeCall(AuthorityLike.canCall, (stranger, address(momsAuthority), momsAuthority.diss.selector)),
             abi.encode(true)
         );
         _assertCanOnlyDiss(stranger);
@@ -321,18 +323,18 @@ contract MomsAuthorityTest is Test {
         assertFalse(_canCall(stranger));
         assertFalse(_canCall(address(0)));
         assertFalse(_canCall(chief));
-        assertFalse(_canCall(address(authority)));
+        assertFalse(_canCall(address(momsAuthority)));
         // The pause proxy administers the buds, but is not one: on the moms it is the owner.
         assertFalse(_canCall(pauseProxy));
 
         // Buds are independent of each other.
         address other = makeAddr("other");
         vm.startPrank(pauseProxy);
-        authority.kiss(multisig);
-        authority.kiss(other);
+        momsAuthority.kiss(multisig);
+        momsAuthority.kiss(other);
         assertTrue(_canCall(multisig));
         assertTrue(_canCall(other));
-        authority.diss(multisig);
+        momsAuthority.diss(multisig);
         assertFalse(_canCall(multisig));
         assertTrue(_canCall(other));
         vm.stopPrank();
@@ -351,14 +353,14 @@ contract MomsAuthorityTest is Test {
 
     function test_canCall_forwardsArgumentsUnchanged() public {
         vm.expectCall(chief, abi.encodeCall(AuthorityLike.canCall, (hat, moms[0], SIG)));
-        assertTrue(authority.canCall(hat, moms[0], SIG));
+        assertTrue(momsAuthority.canCall(hat, moms[0], SIG));
 
         // A chief that approves exactly one caller, target and selector approves nothing else.
         vm.mockCall(chief, abi.encodeCall(AuthorityLike.canCall, (stranger, moms[0], SIG)), abi.encode(true));
-        assertTrue(authority.canCall(stranger, moms[0], SIG));
-        assertFalse(authority.canCall(multisig, moms[0], SIG));
-        assertFalse(authority.canCall(stranger, moms[1], SIG));
-        assertFalse(authority.canCall(stranger, moms[0], bytes4(0)));
+        assertTrue(momsAuthority.canCall(stranger, moms[0], SIG));
+        assertFalse(momsAuthority.canCall(multisig, moms[0], SIG));
+        assertFalse(momsAuthority.canCall(stranger, moms[1], SIG));
+        assertFalse(momsAuthority.canCall(stranger, moms[0], bytes4(0)));
     }
 
     /// For any input, the answer is the chief's answer, or yes for a bud.
@@ -367,12 +369,12 @@ contract MomsAuthorityTest is Test {
     {
         if (kissed) {
             vm.prank(pauseProxy);
-            authority.kiss(bud);
+            momsAuthority.kiss(bud);
         }
         _setHat(hat_);
         _setLive(live ? 1 : 0);
 
-        assertEq(authority.canCall(src, dst, sig), (live && src == hat_) || (kissed && src == bud));
+        assertEq(momsAuthority.canCall(src, dst, sig), (live && src == hat_) || (kissed && src == bud));
     }
 
     // --- a chief that cannot answer ---
@@ -388,12 +390,12 @@ contract MomsAuthorityTest is Test {
         _assertCanAdminister(pauseProxy);
 
         vm.expectRevert(bytes("boom"));
-        authority.canCall(hat, moms[0], SIG);
+        momsAuthority.canCall(hat, moms[0], SIG);
 
         vm.prank(hat);
         vm.expectRevert(bytes("boom"));
-        authority.diss(multisig);
-        assertEq(authority.buds(multisig), 1);
+        momsAuthority.diss(multisig);
+        assertEq(momsAuthority.buds(multisig), 1);
     }
 
     // --- init ---
@@ -409,19 +411,19 @@ contract MomsAuthorityTest is Test {
 
         uint256 snapshot = vm.snapshotState();
 
-        this.initAsPauseProxy(address(authority), new address[](0));
-        assertEq(authority.buds(multisig), 0);
-        assertEq(_log("MOMS_AUTHORITY"), address(authority));
+        this.initAsPauseProxy(address(momsAuthority), new address[](0));
+        assertEq(momsAuthority.buds(multisig), 0);
+        assertEq(_log("MOMS_AUTHORITY"), address(momsAuthority));
         assertEq(MomLike(pause).authority(), chief);
         for (uint256 i; i < moms.length; i++) {
             assertEq(MomLike(moms[i]).owner(), pauseProxy);
-            assertEq(MomLike(moms[i]).authority(), address(authority));
+            assertEq(MomLike(moms[i]).authority(), address(momsAuthority));
         }
 
         vm.revertToState(snapshot);
 
-        this.initAsPauseProxy(address(authority), _buds());
-        assertEq(authority.buds(multisig), 1);
+        this.initAsPauseProxy(address(momsAuthority), _buds());
+        assertEq(momsAuthority.buds(multisig), 1);
     }
 
     /// The init's list of moms is the chainlog's: every key ending in `_MOM`, and no other.
@@ -441,13 +443,13 @@ contract MomsAuthorityTest is Test {
         bytes32[] memory keys = abi.decode(list, (bytes32[]));
         assertGt(keys.length, 400);
 
-        this.initAsPauseProxy(address(authority), _buds());
+        this.initAsPauseProxy(address(momsAuthority), _buds());
 
         uint256 found;
         for (uint256 i; i < keys.length; i++) {
             if (!_endsWithMom(keys[i])) continue;
             found++;
-            assertEq(MomLike(_log(keys[i])).authority(), address(authority), string(abi.encodePacked(keys[i])));
+            assertEq(MomLike(_log(keys[i])).authority(), address(momsAuthority), string(abi.encodePacked(keys[i])));
         }
         assertEq(found, moms.length);
         assertEq(found, 10);
@@ -471,13 +473,13 @@ contract MomsAuthorityTest is Test {
         // Only the moms' owner can run it.
         InitAction action = new InitAction();
         vm.expectRevert();
-        action.execute(address(authority), _buds());
+        action.execute(address(momsAuthority), _buds());
 
         // A mom whose authority is no longer the chief stops the whole init.
         vm.prank(pauseProxy);
         MomLike(moms[moms.length - 1]).setAuthority(address(0));
         vm.expectRevert("MomsAuthorityInit/authority-not-chief");
-        this.initAsPauseProxy(address(authority), _buds());
+        this.initAsPauseProxy(address(momsAuthority), _buds());
     }
 
     /// A regular spell: the hat schedules the init in the real pause, and after the delay it runs
@@ -487,7 +489,7 @@ contract MomsAuthorityTest is Test {
         assertEq(pause.proxy(), pauseProxy);
 
         address action = address(new InitAction());
-        bytes memory fax = abi.encodeCall(InitAction.execute, (address(authority), _buds()));
+        bytes memory fax = abi.encodeCall(InitAction.execute, (address(momsAuthority), _buds()));
         uint256 eta = block.timestamp + pause.delay();
 
         vm.prank(hat);
@@ -496,9 +498,9 @@ contract MomsAuthorityTest is Test {
         vm.warp(eta);
         pause.exec(action, action.codehash, fax, eta);
 
-        assertEq(authority.buds(multisig), 1);
+        assertEq(momsAuthority.buds(multisig), 1);
         for (uint256 i; i < moms.length; i++) {
-            assertEq(MomLike(moms[i]).authority(), address(authority));
+            assertEq(MomLike(moms[i]).authority(), address(momsAuthority));
         }
     }
 
@@ -516,7 +518,7 @@ contract MomsAuthorityTest is Test {
             assertTrue(_blocked(_try(multisig, c), c), string.concat(c.name, ": multisig not blocked before"));
         }
 
-        this.initAsPauseProxy(address(authority), _buds());
+        this.initAsPauseProxy(address(momsAuthority), _buds());
 
         for (uint256 i; i < cases.length; i++) {
             Case memory c = cases[i];
@@ -529,7 +531,7 @@ contract MomsAuthorityTest is Test {
 
     /// A new hat takes over the old hat's powers, as it does today. The multisig keeps its own.
     function test_moms_hatChanges() public {
-        this.initAsPauseProxy(address(authority), _buds());
+        this.initAsPauseProxy(address(momsAuthority), _buds());
         address newHat = makeAddr("newHat");
         _setHat(newHat);
 
@@ -543,12 +545,12 @@ contract MomsAuthorityTest is Test {
 
     /// A misbehaving multisig is removed by the hat, with no delay. The hat cannot add another.
     function test_moms_hatRemovesBud() public {
-        this.initAsPauseProxy(address(authority), _buds());
+        this.initAsPauseProxy(address(momsAuthority), _buds());
 
         vm.startPrank(hat);
-        authority.diss(multisig);
+        momsAuthority.diss(multisig);
         vm.expectRevert("MomsAuthority/only-owner");
-        authority.kiss(makeAddr("replacement"));
+        momsAuthority.kiss(makeAddr("replacement"));
         vm.stopPrank();
 
         for (uint256 i; i < cases.length; i++) {
@@ -561,7 +563,7 @@ contract MomsAuthorityTest is Test {
     /// If the chief's `canCall` reverted, the hat's calls to the moms would fail, and the multisig's
     /// would go through as before.
     function test_moms_chiefReverts() public {
-        this.initAsPauseProxy(address(authority), _buds());
+        this.initAsPauseProxy(address(momsAuthority), _buds());
 
         Outcome[] memory expected = new Outcome[](cases.length);
         for (uint256 i; i < cases.length; i++) {
@@ -583,7 +585,7 @@ contract MomsAuthorityTest is Test {
         SplitterLike splitter = SplitterLike(_log("MCD_SPLIT"));
         assertLt(splitter.hop(), type(uint256).max);
 
-        this.initAsPauseProxy(address(authority), _buds());
+        this.initAsPauseProxy(address(momsAuthority), _buds());
 
         vm.prank(multisig);
         splitterMom.stop();
