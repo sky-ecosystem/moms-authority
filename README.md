@@ -21,3 +21,11 @@ function canCall(address src, address dst, bytes4 sig) external view returns (bo
 - `diss(usr)` removes a bud. The pause proxy can call it, and so can the `hat`, with no delay, so that a misbehaving multisig can be removed at once.
 
 There are no `wards` and no deployer rights, and a bud cannot add or remove buds. The `owner` (the pause proxy) and the `authority` (the chief) are immutable: a new pause proxy or a new chief means deploying a new `MomsAuthority`.
+
+## New and replaced moms
+
+Once this is installed, the `authority` of a mom is `MOMS_AUTHORITY`, no longer `MCD_ADM`.
+
+- A spell that adds a mom, or replaces one, must set the mom's authority to `MOMS_AUTHORITY`.
+- Existing init libraries hard-code the chief, for example `StUsdsInit.replaceMom` calls `setAuthority` with `MCD_ADM`. Reused unchanged, they take that mom out of `MomsAuthority`: nothing reverts and the hat still works, but the buds are refused on that mom, and would only find out in an emergency.
+- Future init libraries should read `MOMS_AUTHORITY` from the chainlog instead of `MCD_ADM`.
