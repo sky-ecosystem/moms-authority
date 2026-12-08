@@ -20,25 +20,29 @@ interface AuthorityLike {
     function canCall(address src, address dst, bytes4 sig) external view returns (bool);
 }
 
-/// @title Authority for the Sky mom contracts: the chief, plus a set of buds (multisigs).
-/// @notice Set as the `authority` of a mom in place of the chief. A caller is authorized if the
-///         chief authorizes it (today: the spell holding the hat) or if it is a bud.
-/// @dev A bud is authorized for every `dst` and every `sig`, exactly as the hat is.
-///      The buds are administered by whoever the chief authorizes and by the pause proxy, and by
-///      nobody else. The hat can add or remove buds immediately, with no pause delay; a regular
-///      spell can do it after the delay.
+/// @title Authority for the Sky mom contracts: another authority (e.g. the chief), plus a set of
+///        buds (e.g. multisigs).
+/// @notice Set as the `authority` of a mom in place of the one it forwards to. A caller is
+///         authorized if that `authority` authorizes it (e.g. the spell holding the chief's hat)
+///         or if it is a bud.
+/// @dev A bud is authorized for every `dst` and every `sig`.
+///      The buds are administered by the owner (e.g. the pause proxy) and by whoever the
+///      `authority` authorizes, and by nobody else. With the pause proxy and the chief: the hat
+///      can add or remove buds immediately, with no pause delay, and a regular spell can do it
+///      after the delay.
 contract MomsAuthority {
     // --- storage variables ---
 
-    /// @notice Addresses authorized alongside the chief.
+    /// @notice Addresses authorized in addition to those the `authority` authorizes.
     mapping(address usr => uint256 allowed) public buds;
 
     // --- immutables ---
 
-    /// @notice The chief that every call is forwarded to, and that administers the buds.
-    AuthorityLike public immutable chief;
-    /// @notice The pause proxy, which also administers the buds.
-    address public immutable pauseProxy;
+    /// @notice The owner (e.g. the pause proxy), which administers the buds.
+    address public immutable owner;
+    /// @notice The authority (e.g. the chief) that every call is forwarded to. Whoever it
+    ///         authorizes on this contract also administers the buds.
+    AuthorityLike public immutable authority;
 
     // --- events ---
 
@@ -47,34 +51,33 @@ contract MomsAuthority {
 
     // --- modifiers ---
 
-    /// @dev The pause proxy, or whoever the chief authorizes. Being a bud does not authorize
+    /// @dev The owner, or whoever the `authority` authorizes. Being a bud does not authorize
     ///      anything on this contract.
     modifier auth() {
         require(
-            msg.sender == pauseProxy || chief.canCall(msg.sender, address(this), msg.sig),
-            "MomsAuthority/not-authorized"
+            msg.sender == owner || authority.canCall(msg.sender, address(this), msg.sig), "MomsAuthority/not-authorized"
         );
         _;
     }
 
     // --- constructor ---
 
-    /// @param chief_ The chief to forward to (`MCD_ADM`).
-    /// @param pauseProxy_ The pause proxy (`MCD_PAUSE_PROXY`).
-    constructor(address chief_, address pauseProxy_) {
-        chief = AuthorityLike(chief_);
-        pauseProxy = pauseProxy_;
+    /// @param owner_ The owner (e.g. the pause proxy, `MCD_PAUSE_PROXY`).
+    /// @param authority_ The authority to forward to (e.g. the chief, `MCD_ADM`).
+    constructor(address owner_, address authority_) {
+        owner = owner_;
+        authority = AuthorityLike(authority_);
     }
 
     // --- administration ---
 
-    /// @notice Authorizes `usr` alongside the chief.
+    /// @notice Makes `usr` a bud.
     function kiss(address usr) external auth {
         buds[usr] = 1;
         emit Kiss(usr);
     }
 
-    /// @notice Removes the authorization of `usr`.
+    /// @notice Removes `usr` from the buds.
     function diss(address usr) external auth {
         buds[usr] = 0;
         emit Diss(usr);
@@ -83,12 +86,12 @@ contract MomsAuthority {
     // --- authority ---
 
     /// @notice Whether `src` may call the function `sig` on the mom `dst`.
-    /// @dev For a caller that is not a bud this is the chief's own answer, as if the mom had asked
-    ///      the chief directly. It reverts only if the chief's `canCall` reverts, which the chief
-    ///      this was written for cannot do.
+    /// @dev For a caller that is not a bud this is the `authority`'s own answer, as if the mom had
+    ///      asked it directly. It reverts only if the `authority`'s `canCall` reverts (the chief's
+    ///      cannot).
     function canCall(address src, address dst, bytes4 sig) external view returns (bool) {
-        // The buds come first, so that a bud does not depend on the chief. `src` is forwarded
-        // unchanged: the chief must see the mom's caller, not this contract.
-        return buds[src] == 1 || chief.canCall(src, dst, sig);
+        // The buds come first, so that a bud does not depend on the `authority`. `src` is
+        // forwarded unchanged: the `authority` must see the mom's caller, not this contract.
+        return buds[src] == 1 || authority.canCall(src, dst, sig);
     }
 }

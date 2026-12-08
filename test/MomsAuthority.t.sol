@@ -16,10 +16,10 @@
 
 pragma solidity ^0.8.24;
 
-import { Test, stdStorage, StdStorage } from "forge-std/Test.sol";
-import { MomsAuthority, AuthorityLike } from "../src/MomsAuthority.sol";
-import { MomsAuthorityDeploy } from "../deploy/MomsAuthorityDeploy.sol";
-import { MomsAuthorityInit } from "../deploy/MomsAuthorityInit.sol";
+import {Test, stdStorage, StdStorage} from "forge-std/Test.sol";
+import {MomsAuthority, AuthorityLike} from "../src/MomsAuthority.sol";
+import {MomsAuthorityDeploy} from "../deploy/MomsAuthorityDeploy.sol";
+import {MomsAuthorityInit} from "../deploy/MomsAuthorityInit.sol";
 
 interface ChainlogLike {
     function getAddress(bytes32 key) external view returns (address);
@@ -235,8 +235,8 @@ contract MomsAuthorityTest is Test {
     /// The deploy library takes the chief and the pause proxy from the chainlog, and gives the
     /// deployer nothing.
     function test_deploy() public {
-        assertEq(address(authority.chief()), chief);
-        assertEq(authority.pauseProxy(), pauseProxy);
+        assertEq(authority.owner(), pauseProxy);
+        assertEq(address(authority.authority()), chief);
         assertEq(authority.buds(address(this)), 0);
         assertFalse(_canCall(address(this)));
         _assertCannotAdminister(address(this));
@@ -437,13 +437,13 @@ contract MomsAuthorityTest is Test {
     }
 
     function test_init_reverts() public {
-        address wrongChief = address(new MomsAuthority(makeAddr("otherChief"), pauseProxy));
-        vm.expectRevert("MomsAuthorityInit/chief-mismatch");
-        this.initAsPauseProxy(wrongChief, _buds());
+        address wrongOwner = address(new MomsAuthority(makeAddr("otherProxy"), chief));
+        vm.expectRevert("MomsAuthorityInit/owner-mismatch");
+        this.initAsPauseProxy(wrongOwner, _buds());
 
-        address wrongProxy = address(new MomsAuthority(chief, makeAddr("otherProxy")));
-        vm.expectRevert("MomsAuthorityInit/pause-proxy-mismatch");
-        this.initAsPauseProxy(wrongProxy, _buds());
+        address wrongAuthority = address(new MomsAuthority(pauseProxy, makeAddr("otherChief")));
+        vm.expectRevert("MomsAuthorityInit/authority-mismatch");
+        this.initAsPauseProxy(wrongAuthority, _buds());
 
         // Only the moms' owner can run it.
         InitAction action = new InitAction();

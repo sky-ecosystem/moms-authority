@@ -13,8 +13,8 @@ interface MomLike {
 }
 
 interface MomsAuthorityLike {
-    function chief() external view returns (address);
-    function pauseProxy() external view returns (address);
+    function owner() external view returns (address);
+    function authority() external view returns (address);
     function kiss(address usr) external;
 }
 
@@ -31,11 +31,11 @@ library MomsAuthorityInit {
         address chief = CHAINLOG.getAddress("MCD_ADM");
 
         // Sanity checks
-        require(MomsAuthorityLike(authority).chief() == chief, "MomsAuthorityInit/chief-mismatch");
         require(
-            MomsAuthorityLike(authority).pauseProxy() == CHAINLOG.getAddress("MCD_PAUSE_PROXY"),
-            "MomsAuthorityInit/pause-proxy-mismatch"
+            MomsAuthorityLike(authority).owner() == CHAINLOG.getAddress("MCD_PAUSE_PROXY"),
+            "MomsAuthorityInit/owner-mismatch"
         );
+        require(MomsAuthorityLike(authority).authority() == chief, "MomsAuthorityInit/authority-mismatch");
 
         // Note: of these moms, `CLIPPER_MOM` is the only one that can do more than disable
         // something: `setBreaker` can also lower a clipper's breaker, which turns liquidations
