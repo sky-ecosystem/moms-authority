@@ -17,9 +17,7 @@ function canCall(address src, address dst, bytes4 sig) external view returns (bo
 
 ## Administration
 
-`kiss(usr)` adds a bud and `diss(usr)` removes one. Both can be called by:
-
-- the `hat`, with no delay, so that a misbehaving multisig can be removed at once;
-- the pause proxy (the `owner`), so that a regular spell can do it after the delay.
+- `kiss(usr)` adds a bud. Only the pause proxy (the `owner`) can call it, so adding a bud takes a regular spell and the pause delay.
+- `diss(usr)` removes a bud. The pause proxy can call it, and so can the `hat`, with no delay, so that a misbehaving multisig can be removed at once.
 
 There are no `wards` and no deployer rights, and a bud cannot add or remove buds. The `owner` (the pause proxy) and the `authority` (the chief) are immutable: a new pause proxy or a new chief means deploying a new `MomsAuthority`.

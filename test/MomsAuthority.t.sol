@@ -187,9 +187,9 @@ contract MomsAuthorityTest is Test {
         vm.stopPrank();
     }
 
-    /// The hat adds the multisig, without touching the moms.
+    /// The pause proxy adds the multisig, without touching the moms.
     function _kissMultisig() internal {
-        vm.prank(hat);
+        vm.prank(pauseProxy);
         authority.kiss(multisig);
     }
 
@@ -205,6 +205,7 @@ contract MomsAuthorityTest is Test {
         return authority.canCall(src, moms[0], SIG);
     }
 
+    /// `who` can add and remove a bud.
     function _assertCanAdminister(address who) internal {
         address usr = makeAddr("usr");
 
@@ -221,9 +222,27 @@ contract MomsAuthorityTest is Test {
         assertEq(authority.buds(usr), 0);
     }
 
+    /// `who` can remove a bud, and cannot add one.
+    function _assertCanOnlyDiss(address who) internal {
+        address usr = makeAddr("usr");
+        vm.prank(pauseProxy);
+        authority.kiss(usr);
+
+        vm.expectEmit(true, true, true, true, address(authority));
+        emit Diss(usr);
+        vm.prank(who);
+        authority.diss(usr);
+        assertEq(authority.buds(usr), 0);
+
+        vm.prank(who);
+        vm.expectRevert("MomsAuthority/only-owner");
+        authority.kiss(usr);
+    }
+
+    /// `who` can neither add nor remove a bud.
     function _assertCannotAdminister(address who) internal {
         vm.startPrank(who);
-        vm.expectRevert("MomsAuthority/not-authorized");
+        vm.expectRevert("MomsAuthority/only-owner");
         authority.kiss(stranger);
         vm.expectRevert("MomsAuthority/not-authorized");
         authority.diss(multisig);
@@ -244,10 +263,11 @@ contract MomsAuthorityTest is Test {
 
     // --- administration ---
 
-    /// The hat and the pause proxy add and remove buds. Nobody else does, not even a bud.
+    /// Only the pause proxy adds buds. The pause proxy and the hat remove them. Nobody else does
+    /// either, not even a bud.
     function test_admin() public {
-        _assertCanAdminister(hat);
         _assertCanAdminister(pauseProxy);
+        _assertCanOnlyDiss(hat);
 
         _kissMultisig();
         _assertCannotAdminister(stranger);
@@ -256,10 +276,7 @@ contract MomsAuthorityTest is Test {
         _assertCannotAdminister(_log("MCD_PAUSE")); // the pause is not its proxy
         _assertCannotAdminister(address(authority));
 
-        // Either administrator can remove a bud that the other added.
-        vm.prank(pauseProxy);
-        authority.diss(multisig);
-        assertEq(authority.buds(multisig), 0);
+        assertEq(authority.buds(multisig), 1);
     }
 
     function test_admin_hatChanges() public {
@@ -268,26 +285,32 @@ contract MomsAuthorityTest is Test {
         _setHat(newHat);
 
         _assertCannotAdminister(hat);
-        _assertCanAdminister(newHat);
+        _assertCanOnlyDiss(newHat);
     }
 
-    /// The chief is asked about the caller, the authority and the function being called.
+    /// For `diss`, the chief is asked about the caller, the authority and the function being
+    /// called. For `kiss` it is not asked at all.
     function test_admin_forwardsCallerTargetAndSelector() public {
-        vm.expectCall(chief, abi.encodeCall(AuthorityLike.canCall, (hat, address(authority), authority.kiss.selector)));
         _kissMultisig();
+        vm.expectCall(chief, abi.encodeCall(AuthorityLike.canCall, (hat, address(authority), authority.diss.selector)));
+        vm.prank(hat);
+        authority.diss(multisig);
 
-        // A chief that approves exactly one caller, target and selector approves nothing else.
+        // A chief that approves a caller for `kiss` gives it nothing.
         vm.mockCall(
             chief,
             abi.encodeCall(AuthorityLike.canCall, (stranger, address(authority), authority.kiss.selector)),
             abi.encode(true)
         );
-        vm.prank(stranger);
-        authority.kiss(stranger);
-        assertEq(authority.buds(stranger), 1);
-        vm.prank(stranger);
-        vm.expectRevert("MomsAuthority/not-authorized");
-        authority.diss(stranger);
+        _assertCannotAdminister(stranger);
+
+        // A chief that approves a caller for `diss` lets it remove buds, and no more.
+        vm.mockCall(
+            chief,
+            abi.encodeCall(AuthorityLike.canCall, (stranger, address(authority), authority.diss.selector)),
+            abi.encode(true)
+        );
+        _assertCanOnlyDiss(stranger);
     }
 
     // --- canCall ---
@@ -304,7 +327,7 @@ contract MomsAuthorityTest is Test {
 
         // Buds are independent of each other.
         address other = makeAddr("other");
-        vm.startPrank(hat);
+        vm.startPrank(pauseProxy);
         authority.kiss(multisig);
         authority.kiss(other);
         assertTrue(_canCall(multisig));
@@ -315,7 +338,7 @@ contract MomsAuthorityTest is Test {
         vm.stopPrank();
     }
 
-    /// A bud outlives the hat that added it.
+    /// A new hat takes over from the old one. The buds are not affected.
     function test_canCall_hatChanges() public {
         _kissMultisig();
         address newHat = makeAddr("newHat");
@@ -343,7 +366,7 @@ contract MomsAuthorityTest is Test {
         public
     {
         if (kissed) {
-            vm.prank(hat);
+            vm.prank(pauseProxy);
             authority.kiss(bud);
         }
         _setHat(hat_);
@@ -518,22 +541,20 @@ contract MomsAuthorityTest is Test {
         }
     }
 
-    /// A misbehaving multisig is replaced by the hat in one transaction, with no delay.
-    function test_moms_hatReplacesBud() public {
+    /// A misbehaving multisig is removed by the hat, with no delay. The hat cannot add another.
+    function test_moms_hatRemovesBud() public {
         this.initAsPauseProxy(address(authority), _buds());
-        address replacement = makeAddr("replacement");
 
         vm.startPrank(hat);
         authority.diss(multisig);
-        authority.kiss(replacement);
+        vm.expectRevert("MomsAuthority/only-owner");
+        authority.kiss(makeAddr("replacement"));
         vm.stopPrank();
 
         for (uint256 i; i < cases.length; i++) {
             Case memory c = cases[i];
-            assertTrue(_blocked(_try(multisig, c), c), string.concat(c.name, ": old multisig not blocked"));
-            assertTrue(
-                _same(_try(replacement, c), _try(hat, c)), string.concat(c.name, ": replacement differs from hat")
-            );
+            assertTrue(_blocked(_try(multisig, c), c), string.concat(c.name, ": multisig not blocked"));
+            assertFalse(_blocked(_try(hat, c), c), string.concat(c.name, ": hat blocked"));
         }
     }
 

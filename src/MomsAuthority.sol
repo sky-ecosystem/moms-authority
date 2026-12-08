@@ -26,10 +26,9 @@ interface AuthorityLike {
 ///         authorized if that `authority` authorizes it (e.g. the spell holding the chief's hat)
 ///         or if it is a bud.
 /// @dev A bud is authorized for every `dst` and every `sig`.
-///      The buds are administered by the owner (e.g. the pause proxy) and by whoever the
-///      `authority` authorizes, and by nobody else. With the pause proxy and the chief: the hat
-///      can add or remove buds immediately, with no pause delay, and a regular spell can do it
-///      after the delay.
+///      Only the owner (e.g. the pause proxy) adds buds. The owner and whoever the `authority`
+///      authorizes remove them. With the pause proxy and the chief: adding a bud takes a regular
+///      spell and the pause delay, while the hat can remove one immediately.
 contract MomsAuthority {
     // --- storage variables ---
 
@@ -38,27 +37,16 @@ contract MomsAuthority {
 
     // --- immutables ---
 
-    /// @notice The owner (e.g. the pause proxy), which administers the buds.
+    /// @notice The owner (e.g. the pause proxy), which adds and removes buds.
     address public immutable owner;
     /// @notice The authority (e.g. the chief) that every call is forwarded to. Whoever it
-    ///         authorizes on this contract also administers the buds.
+    ///         authorizes on this contract can also remove buds.
     AuthorityLike public immutable authority;
 
     // --- events ---
 
     event Kiss(address indexed usr);
     event Diss(address indexed usr);
-
-    // --- modifiers ---
-
-    /// @dev The owner, or whoever the `authority` authorizes. Being a bud does not authorize
-    ///      anything on this contract.
-    modifier auth() {
-        require(
-            msg.sender == owner || authority.canCall(msg.sender, address(this), msg.sig), "MomsAuthority/not-authorized"
-        );
-        _;
-    }
 
     // --- constructor ---
 
@@ -72,13 +60,17 @@ contract MomsAuthority {
     // --- administration ---
 
     /// @notice Makes `usr` a bud.
-    function kiss(address usr) external auth {
+    function kiss(address usr) external {
+        require(msg.sender == owner, "MomsAuthority/only-owner");
         buds[usr] = 1;
         emit Kiss(usr);
     }
 
     /// @notice Removes `usr` from the buds.
-    function diss(address usr) external auth {
+    function diss(address usr) external {
+        require(
+            msg.sender == owner || authority.canCall(msg.sender, address(this), msg.sig), "MomsAuthority/not-authorized"
+        );
         buds[usr] = 0;
         emit Diss(usr);
     }
