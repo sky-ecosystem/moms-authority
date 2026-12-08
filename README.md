@@ -1,66 +1,31 @@
-## Foundry
+# Moms Authority
 
-**Foundry is a blazing fast, portable and modular toolkit for Ethereum application development written in Rust.**
+An `authority` for the Sky "mom" contracts that authorizes the chief, as today, and also a set of multisigs (`buds`). A bud can call the moms' emergency functions without waiting for the governance pause delay.
 
-Foundry consists of:
+## How it works
 
-- **Forge**: Ethereum testing framework (like Truffle, Hardhat and DappTools).
-- **Cast**: Swiss army knife for interacting with EVM smart contracts, sending transactions and getting chain data.
-- **Anvil**: Local Ethereum node, akin to Ganache, Hardhat Network.
-- **Chisel**: Fast, utilitarian, and verbose solidity REPL.
+Each mom asks its `authority` whether a caller may use its emergency (`auth`) functions. Today that authority is the chief (`MCD_ADM`), which says yes only to the spell holding the hat. `MomsAuthority` takes the chief's place, and keeps the chief as its own `authority`:
 
-## Documentation
-
-https://book.getfoundry.sh/
-
-## Usage
-
-### Build
-
-```shell
-$ forge build
+```solidity
+function canCall(address src, address dst, bytes4 sig) external view returns (bool) {
+    return buds[src] == 1 || authority.canCall(src, dst, sig);
+}
 ```
 
-### Test
+- The hat keeps exactly the powers it has today: the call is forwarded to the chief unchanged.
+- A bud is authorized on every mom and every `auth` function, as the hat is.
 
-```shell
-$ forge test
-```
+## Administration
 
-### Format
+- `kiss(usr)` adds a bud. Only the pause proxy (the `owner`) can call it, so adding a bud takes a regular spell and the pause delay.
+- `diss(usr)` removes a bud. The pause proxy can call it, and so can the `hat`, with no delay, so that a misbehaving multisig can be removed at once.
 
-```shell
-$ forge fmt
-```
+There are no `wards` and no deployer rights, and a bud cannot add or remove buds. The `owner` (the pause proxy) and the `authority` (the chief) are immutable: a new pause proxy or a new chief means deploying a new `MomsAuthority`.
 
-### Gas Snapshots
+## New and replaced moms
 
-```shell
-$ forge snapshot
-```
+Once this is installed, the `authority` of a mom is `MOMS_AUTHORITY`, no longer `MCD_ADM`.
 
-### Anvil
-
-```shell
-$ anvil
-```
-
-### Deploy
-
-```shell
-$ forge script script/Counter.s.sol:CounterScript --rpc-url <your_rpc_url> --private-key <your_private_key>
-```
-
-### Cast
-
-```shell
-$ cast <subcommand>
-```
-
-### Help
-
-```shell
-$ forge --help
-$ anvil --help
-$ cast --help
-```
+- A spell that adds a mom, or replaces one, must set the mom's authority to `MOMS_AUTHORITY`.
+- Existing init libraries hard-code the chief, for example `StUsdsInit.replaceMom` calls `setAuthority` with `MCD_ADM`. Reused unchanged, they take that mom out of `MomsAuthority`: nothing reverts and the hat still works, but the buds are refused on that mom, and would only find out in an emergency.
+- Future init libraries should read `MOMS_AUTHORITY` from the chainlog instead of `MCD_ADM`.
