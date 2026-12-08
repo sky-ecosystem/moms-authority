@@ -37,9 +37,20 @@ library MomsAuthorityInit {
         );
         require(MomsAuthorityLike(authority).authority() == chief, "MomsAuthorityInit/authority-mismatch");
 
-        // Note: of these moms, `CLIPPER_MOM` is the only one that can do more than disable
-        // something: `setBreaker` can also lower a clipper's breaker, which turns liquidations
-        // back on. The risk of giving the buds that power needs to be assessed.
+        // Warning: A bud can call every emergency function of every mom, with no delay. Some of
+        // these actions can potentially cause some harm on their own, not only stop something.
+        // For example:
+        //
+        // - `ClipperMom.setBreaker` can lower a breaker and turn liquidations back on, and its
+        //   delay can switch off the permissionless `tripBreaker`.
+        // - Stopping an OSM leaves a stale price in use.
+        // - `D3MMom.disable` forces a D3M to withdraw its liquidity.
+        // - `LineMom.wipe` also removes the ilk from the auto-line.
+        // - Functions that take a target address act on any contract the mom is a ward of.
+        //
+        // This risk is accepted in exchange for being able to react quickly in an emergency. A
+        // misbehaving bud can be removed immediately by the hat, or by the pause proxy after the
+        // delay.
         _setAuthority("CLIPPER_MOM", chief, authority);
         _setAuthority("DIRECT_MOM", chief, authority);
         _setAuthority("LINE_MOM", chief, authority);
